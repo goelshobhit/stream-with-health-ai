@@ -6,7 +6,7 @@ A flexible, multi-threaded streaming framework for real-time time-series visuali
 [![Documentation](https://img.shields.io/badge/documentation-Sphinx-blue)](https://kcbbe.github.io/stream/)
 
 [![License](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
-[![Issues](https://img.shields.io/badge/issues-GitHub-red)](https://github.com/fenna/stream/issues)
+[![Issues](https://img.shields.io/badge/issues-GitHub-red)](https://github.com/goelshobhit/stream/issues)
 
 [![Python Version](https://img.shields.io/badge/python-3.7+-blue.svg)](https://www.python.org/downloads/)
 
@@ -248,10 +248,10 @@ If you use StreamSim in your research, please cite:
 
 ```bibtex
 @misc{streamsim2026,
-  author = {Feenstra, Fenna},
+  author = {Feenstra, Shobhitgoel},
   title = {StreamSim: A Flexible Streaming Framework},
   year = {2026},
-  url = {https://github.com/fenna/stream}
+  url = {https://github.com/goelshobhit/stream}
 }
 ```
 
@@ -264,5 +264,5 @@ Proton for development support (Lumo)
 
 ## Support
 
-- **Bug Reports & Feature Requests**: [Open an Issue](https://github.com/fenna/stream/issues)
+- **Bug Reports & Feature Requests**: [Open an Issue](https://github.com/goelshobhit/stream/issues)
 - **Email**: f.feenstra@pl.hanze.nl

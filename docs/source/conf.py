@@ -1,8 +1,8 @@
 # Configuration file for the Sphinx documentation builder.
 
 project = 'streamsim'
-copyright = '2026, Fenna Feenstra'
-author = 'Fenna Feenstra'
+copyright = '2026, Shobhitgoel Feenstra'
+author = 'Shobhitgoel Feenstra'
 release = '0.1'
 
 import os

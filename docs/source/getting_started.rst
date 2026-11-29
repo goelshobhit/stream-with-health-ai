@@ -22,7 +22,7 @@ Follow these steps to set up your environment.
 
    .. code-block:: bash
 
-      git clone https://github.com/fenna/stream.git
+      git clone https://github.com/goelshobhit/stream.git
       cd stream
 
 2. **Install Dependencies**
