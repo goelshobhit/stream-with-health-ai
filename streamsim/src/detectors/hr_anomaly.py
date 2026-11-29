@@ -21,11 +21,48 @@ Author: F.Feenstra
 """
 
 from collections import deque
+import math
 import numpy as np
 from streamsim.src.core.interfaces import StreamingChangePointDetector
 from streamsim.src.core.logger import get_logger  # Import logger
 
 logger = get_logger(__name__)
+
+
+def as_feature_list(value):
+    """A single column name must be a list, not a string.
+
+    Membership on a string is a substring test, so heart_rate matches
+    heart_rate_timestamp and prediction matches prediction_timestamp_utc
+    (Evidently #1998).
+    """
+    if isinstance(value, str):
+        return [value]
+    return list(value)
+
+
+def unify_outlier_probability(test_score, mu, sigma):
+    """PyOD unify probability that stays finite when training scores do not vary.
+
+    Dividing by a zero standard deviation warns and returns NaN (#510, PR #792).
+    A score equal to that constant stays at the Gaussian mean. A higher score
+    maps to 1 and a lower score maps to 0. A NaN score stays NaN.
+    """
+    score = float(test_score)
+    if math.isnan(score):
+        return float("nan")
+    scale = float(sigma) * math.sqrt(2.0)
+    if scale == 0.0:
+        if score > mu:
+            pre_erf = math.inf
+        elif score < mu:
+            pre_erf = -math.inf
+        else:
+            pre_erf = 0.0
+    else:
+        pre_erf = (score - mu) / scale
+    return min(1.0, max(0.0, math.erf(pre_erf)))
+
 
 class HeartRateAnomalyDetector(StreamingChangePointDetector):
     """
@@ -42,13 +79,15 @@ class HeartRateAnomalyDetector(StreamingChangePointDetector):
         warmup_beats: int = 15,          # Beats to establish baseline
         confirmation_count: int = 3,     # Consecutive outliers to confirm
         recovery_count: int = 5,         # Consecutive normal values to clear alert
-        baseline_adaptation: float = 0.0 # How fast baseline adapts (0 = fixed, 0.1 = slow)
+        baseline_adaptation: float = 0.0, # How fast baseline adapts (0 = fixed, 0.1 = slow)
+        datetime_features="heart_rate_timestamp",
     ):
         self.threshold_std = threshold_std
         self.warmup_beats = warmup_beats
         self.confirmation_count = confirmation_count
         self.recovery_count = recovery_count
         self.baseline_adaptation = baseline_adaptation
+        self._datetime_features = as_feature_list(datetime_features)
         
         # Warmup buffer
         self._warmup_buffer = deque(maxlen=warmup_beats)
@@ -56,6 +95,8 @@ class HeartRateAnomalyDetector(StreamingChangePointDetector):
         # Fixed baseline (established after warmup)
         self._baseline_mean = None
         self._baseline_std = None
+        self._score_sigma = None
+        self._unify_probability = None
         
         # State tracking
         self._beat_count = 0
@@ -70,16 +111,21 @@ class HeartRateAnomalyDetector(StreamingChangePointDetector):
             f"confirmation_count={confirmation_count}"
         )
 
-    def update(self, feature_value: float, raw_sample=None) -> bool:
+    def update(self, feature_value: float, raw_sample=None, column: str = "heart_rate") -> bool:
         """
         Update detector with new heart rate value.
         
         Args:
             feature_value (float): Current heart rate in BPM.
+            column: Clinical field this value belongs to. A timestamp column is
+                not a vital, so it is ignored.
         
         Returns:
             bool: True if a significant deviation is confirmed.
         """
+        # Exact name match. "heart_rate" must not count as "heart_rate_timestamp".
+        if column in self._datetime_features:
+            return False
         if feature_value is None:
             return False
 
@@ -92,15 +138,19 @@ class HeartRateAnomalyDetector(StreamingChangePointDetector):
         
         # Phase 2: Establish baseline after warmup completes
         if self._baseline_mean is None:
-            arr = np.array(self._warmup_buffer)
-            self._baseline_mean = arr.mean()
-            self._baseline_std = max(arr.std(), 5.0)  # Floor at 5 BPM std
+            arr = np.array(self._warmup_buffer, dtype=float)
+            self._baseline_mean = float(arr.mean())
+            self._score_sigma = float(arr.std())
+            self._baseline_std = max(self._score_sigma, 5.0)  # Floor at 5 BPM std
             logger.info(
                 f"Baseline established: {self._baseline_mean:.1f} ± {self._baseline_std:.1f} BPM"
             )
             return False
         
         # Phase 3: Compare against fixed baseline
+        self._unify_probability = unify_outlier_probability(
+            feature_value, self._baseline_mean, self._score_sigma
+        )
         deviation = abs(feature_value - self._baseline_mean)
         z_score = deviation / self._baseline_std
         
@@ -143,12 +193,24 @@ class HeartRateAnomalyDetector(StreamingChangePointDetector):
         """Check if a change point was recently detected."""
         return self._drift_detected
 
+    @property
+    def unify_probability(self):
+        """Finite outlier probability for the latest heart-rate score.
+
+        This follows PyOD predict_proba(method='unify'). It is one-sided:
+        only a score above the training mean approaches 1. The alert itself
+        stays the two-sided z-score below.
+        """
+        return self._unify_probability
+
     def reset(self) -> None:
         """Reset internal state."""
         logger.debug("Detector state reset")
         self._warmup_buffer.clear()
         self._baseline_mean = None
         self._baseline_std = None
+        self._score_sigma = None
+        self._unify_probability = None
         self._beat_count = 0
         self._outlier_streak = 0
         self._normal_streak = 0
